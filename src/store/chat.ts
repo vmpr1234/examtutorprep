@@ -1,7 +1,9 @@
 import { create } from "zustand";
 import { toApiTurns, type ChatMessage } from "../lib/chat";
 import type { ChatEvent } from "../lib/ipc";
+import { nextSeq } from "../lib/seq";
 import { useDocuments } from "./documents";
+import { useMarking } from "./marking";
 
 interface ChatState {
   messages: ChatMessage[];
@@ -23,10 +25,10 @@ export const useChat = create<ChatState>((set, get) => {
     async send(text) {
       if (get().activeRequestId || !text.trim()) return;
       const requestId = crypto.randomUUID();
-      const user: ChatMessage = { id: crypto.randomUUID(), role: "user", content: text, status: "done" };
+      const user: ChatMessage = { id: crypto.randomUUID(), seq: nextSeq(), role: "user", content: text, status: "done" };
       const history = [...get().messages, user];
       set({
-        messages: [...history, { id: requestId, role: "assistant", content: "", status: "streaming" }],
+        messages: [...history, { id: requestId, seq: nextSeq(), role: "assistant", content: "", status: "streaming" }],
         activeRequestId: requestId,
       });
       try {
@@ -34,6 +36,7 @@ export const useChat = create<ChatState>((set, get) => {
           requestId,
           docIds: useDocuments.getState().docs.map((d) => d.id),
           turns: toApiTurns(history),
+          currentQuestionId: useMarking.getState().openQuestionId(),
         });
       } catch {
         get().handleEvent({ requestId, kind: "error", message: "The message couldn't be sent. Try again." });

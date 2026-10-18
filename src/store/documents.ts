@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { UploadResult } from "../lib/ipc";
-import type { UploadedDoc } from "../lib/types";
+import type { DocRole, UploadedDoc } from "../lib/types";
 import { useToasts } from "./toasts";
 
 interface DocumentsState {
@@ -9,6 +9,8 @@ interface DocumentsState {
   pickAndUpload(): Promise<void>;
   uploadFiles(files: File[]): Promise<void>;
   remove(id: string): Promise<void>;
+  /** Roles are remembered for the session once guessed or chosen. */
+  setRoles(roles: { docId: string; role: DocRole }[]): void;
 }
 
 export const useDocuments = create<DocumentsState>((set, get) => {
@@ -38,6 +40,10 @@ export const useDocuments = create<DocumentsState>((set, get) => {
     async remove(id) {
       await window.api.documents.remove(id);
       set({ docs: get().docs.filter((d) => d.id !== id) });
+    },
+    setRoles(roles) {
+      const byId = new Map(roles.map((r) => [r.docId, r.role]));
+      set({ docs: get().docs.map((d) => (byId.has(d.id) ? { ...d, role: byId.get(d.id) } : d)) });
     },
   };
 });

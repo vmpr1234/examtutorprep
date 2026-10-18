@@ -13,6 +13,8 @@ export interface UploadedDoc {
 }
 
 export interface ExamQuestion {
+  /** Unique within a session, even when two papers both have a "3b". */
+  uid: string;
   id: string; // e.g. "3b"
   sourceDocId: string;
   text: string;
@@ -23,11 +25,15 @@ export interface ExamQuestion {
   modelSolution: string;
 }
 
+export type Verdict = "correct" | "partial" | "incorrect" | "skipped";
+
 export interface MarkResult {
+  /** The question's uid. */
   questionId: string;
-  verdict: "correct" | "partial" | "incorrect" | "skipped";
+  verdict: Verdict;
   marksAwarded: number;
-  criteria: { description: string; met: boolean; marks: number }[];
+  /** marks = marks awarded for the criterion, out of available. */
+  criteria: { description: string; met: boolean; marks: number; available: number }[];
   whatWentWell: string;
   whatWentWrong: string;
   attempts: number;

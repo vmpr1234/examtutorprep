@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildMessages, DocumentsTooLargeError, documentBlocks } from "../electron/ai/content";
+import { buildMessages, documentBlocks } from "../electron/ai/content";
+import { DocumentsTooLargeError } from "../electron/ai/errors";
 import type { ParsedDoc } from "../electron/documents/parse";
 
 const textDoc: ParsedDoc = {

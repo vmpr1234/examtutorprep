@@ -1,28 +1,75 @@
-import { BrowserWindow, dialog, ipcMain, type WebContents } from "electron";
+import { BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, type WebContents } from "electron";
+import { writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { z } from "zod";
-import { IPC, type ChatEvent, type Result, type UploadResult } from "../src/lib/ipc";
+import { IPC, type ChatEvent, type Outcome, type Result, type UploadResult } from "../src/lib/ipc";
 import { SUPPORTED_EXTENSIONS } from "../src/lib/documents";
-import { chat, clientForKey, friendlyError, isAbort } from "./ai";
+import { examQuestionSchema, markResultSchema } from "../src/lib/schemas";
+import {
+  chat,
+  classifyDocuments,
+  clientForKey,
+  extractQuestions,
+  friendlyError,
+  giveHint,
+  isAbort,
+  markAnswer,
+  summariseResults,
+} from "./ai";
 import { MODEL } from "./ai/config";
+import { addAnswerImage, getAnswerImages, releaseAnswerImages } from "./attachments";
 import { DocumentError, parseDocument } from "./documents/parse";
 import { documentStore } from "./documents/store";
+import { normaliseImage } from "./images";
 import { clearApiKey, loadApiKey, saveApiKey } from "./keyStore";
 
 // Everything crossing the bridge is validated: the renderer is untrusted.
 const apiKeySchema = z.string().trim().min(1).max(500);
 const pathsSchema = z.array(z.string().min(1).max(4096)).max(50);
 const idSchema = z.string().min(1).max(100);
+const idsSchema = z.array(idSchema).max(100);
 const chatRequestSchema = z.object({
   requestId: idSchema,
-  docIds: z.array(idSchema).max(100),
+  docIds: idsSchema,
   turns: z
     .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().max(200_000) }))
     .min(1)
     .max(500),
+  currentQuestionId: z.string().max(200).optional(),
 });
+const markRequestSchema = z.object({
+  question: examQuestionSchema,
+  answer: z.string().max(50_000),
+  attachmentIds: idsSchema,
+  contextDocIds: idsSchema,
+});
+const hintRequestSchema = z.object({
+  question: examQuestionSchema,
+  draft: z.string().max(50_000),
+  previousHints: z.array(z.string().max(5_000)).max(20),
+  contextDocIds: idsSchema,
+});
+const summariseRequestSchema = z.object({
+  questions: z.array(examQuestionSchema).max(500),
+  results: z.record(z.string(), markResultSchema),
+  notesDocIds: idsSchema,
+});
+const saveMarkdownSchema = z.tuple([z.string().max(200), z.string().max(5_000_000)]);
 
 const activeChats = new Map<string, AbortController>();
+
+/** Runs a handler, turning any failure into a message that's safe to show. */
+async function outcome<T>(run: () => Promise<T>): Promise<Outcome<T>> {
+  try {
+    return { ok: true, value: await run() };
+  } catch (error) {
+    return { ok: false, error: error instanceof DocumentError ? error.message : friendlyError(error) };
+  }
+}
+
+function parentWindow(event: IpcMainInvokeEvent) {
+  return BrowserWindow.fromWebContents(event.sender) ?? undefined;
+}
 
 export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.hasApiKey, async () => Boolean(await loadApiKey()));
@@ -43,17 +90,11 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.clearApiKey, () => clearApiKey());
 
   ipcMain.handle(IPC.pickAndUpload, async (event): Promise<UploadResult> => {
-    const window = BrowserWindow.fromWebContents(event.sender);
-    const options: Electron.OpenDialogOptions = {
+    const { canceled, filePaths } = await showOpenDialog(event, {
       title: "Upload documents",
       properties: ["openFile", "multiSelections"],
-      filters: [
-        { name: "Documents", extensions: SUPPORTED_EXTENSIONS.map((ext) => ext.slice(1)) },
-      ],
-    };
-    const { canceled, filePaths } = window
-      ? await dialog.showOpenDialog(window, options)
-      : await dialog.showOpenDialog(options);
+      filters: [{ name: "Documents", extensions: SUPPORTED_EXTENSIONS.map((ext) => ext.slice(1)) }],
+    });
     if (canceled) return { added: [], rejected: [] };
     return ingest(filePaths);
   });
@@ -75,6 +116,7 @@ export function registerIpcHandlers(): void {
         documentStore.get(request.docIds),
         (text) => send({ requestId: request.requestId, kind: "delta", text }),
         controller.signal,
+        request.currentQuestionId,
       );
       send({ requestId: request.requestId, kind: "done" });
     } catch (error) {
@@ -92,6 +134,86 @@ export function registerIpcHandlers(): void {
     const id = idSchema.safeParse(raw);
     if (id.success) activeChats.get(id.data)?.abort();
   });
+
+  ipcMain.handle(IPC.classify, (_e, raw: unknown) =>
+    outcome(() => classifyDocuments(documentStore.get(idsSchema.parse(raw)))),
+  );
+
+  ipcMain.handle(IPC.extract, (_e, rawExams: unknown, rawGuides: unknown) =>
+    outcome(() => {
+      const examIds = idsSchema.parse(rawExams);
+      // documentStore.get returns upload order; the papers must follow the student's chosen order.
+      const exams = examIds.flatMap((id) => documentStore.get([id]));
+      if (exams.length === 0) throw new DocumentError("The exam paper is no longer uploaded.");
+      return extractQuestions(exams, documentStore.get(idsSchema.parse(rawGuides)));
+    }),
+  );
+
+  ipcMain.handle(IPC.mark, (_e, raw: unknown) =>
+    outcome(() => {
+      const request = markRequestSchema.parse(raw);
+      return markAnswer(
+        request.question,
+        request.answer,
+        getAnswerImages(request.attachmentIds),
+        documentStore.get(request.contextDocIds),
+      );
+    }),
+  );
+
+  ipcMain.handle(IPC.hint, (_e, raw: unknown) =>
+    outcome(() => {
+      const request = hintRequestSchema.parse(raw);
+      return giveHint(request.question, request.draft, request.previousHints, documentStore.get(request.contextDocIds));
+    }),
+  );
+
+  ipcMain.handle(IPC.summarise, (_e, raw: unknown) =>
+    outcome(() => {
+      const request = summariseRequestSchema.parse(raw);
+      return summariseResults(request.questions, request.results, documentStore.get(request.notesDocIds));
+    }),
+  );
+
+  ipcMain.handle(IPC.pickAnswerImages, (event) =>
+    outcome(async () => {
+      const { canceled, filePaths } = await showOpenDialog(event, {
+        title: "Attach a photo of your working",
+        properties: ["openFile", "multiSelections"],
+        filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg"] }],
+      });
+      if (canceled) return [];
+      return Promise.all(filePaths.slice(0, 10).map(addAnswerImage));
+    }),
+  );
+
+  ipcMain.on(IPC.releaseAnswerImages, (_e, raw: unknown) => {
+    const ids = idsSchema.safeParse(raw);
+    if (ids.success) releaseAnswerImages(ids.data);
+  });
+
+  ipcMain.handle(IPC.saveMarkdown, (event, ...raw: unknown[]) =>
+    outcome(async () => {
+      const [defaultName, content] = saveMarkdownSchema.parse(raw);
+      const options: Electron.SaveDialogOptions = {
+        title: "Export results",
+        defaultPath: defaultName.replace(/[\\/:*?"<>|]/g, "-"),
+        filters: [{ name: "Markdown", extensions: ["md"] }],
+      };
+      const window = parentWindow(event);
+      const { canceled, filePath } = window
+        ? await dialog.showSaveDialog(window, options)
+        : await dialog.showSaveDialog(options);
+      if (canceled || !filePath) return false;
+      await writeFile(filePath, content, "utf8");
+      return true;
+    }),
+  );
+}
+
+function showOpenDialog(event: IpcMainInvokeEvent, options: Electron.OpenDialogOptions) {
+  const window = parentWindow(event);
+  return window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options);
 }
 
 async function ingest(paths: string[]): Promise<UploadResult> {
@@ -99,11 +221,11 @@ async function ingest(paths: string[]): Promise<UploadResult> {
   for (const path of paths) {
     try {
       const doc = await parseDocument(path);
+      if (doc.content.kind === "image") doc.content = { kind: "image", ...normaliseImage(doc.content) };
       documentStore.add(doc);
       result.added.push(doc.meta);
     } catch (error) {
-      const reason =
-        error instanceof DocumentError ? error.message : "This file couldn't be opened.";
+      const reason = error instanceof DocumentError ? error.message : "This file couldn't be opened.";
       result.rejected.push({ name: basename(path), reason });
     }
   }

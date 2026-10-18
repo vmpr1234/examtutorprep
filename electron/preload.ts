@@ -22,6 +22,18 @@ const api: ExamPrepApi = {
       return () => ipcRenderer.removeListener(IPC.chatEvent, handler);
     },
   },
+  marking: {
+    classify: (docIds) => ipcRenderer.invoke(IPC.classify, docIds),
+    extract: (examIds, guideIds) => ipcRenderer.invoke(IPC.extract, examIds, guideIds),
+    mark: (request) => ipcRenderer.invoke(IPC.mark, request),
+    hint: (request) => ipcRenderer.invoke(IPC.hint, request),
+    summarise: (request) => ipcRenderer.invoke(IPC.summarise, request),
+    pickAnswerImages: () => ipcRenderer.invoke(IPC.pickAnswerImages),
+    releaseAnswerImages: (ids) => ipcRenderer.send(IPC.releaseAnswerImages, ids),
+  },
+  files: {
+    saveMarkdown: (defaultName, content) => ipcRenderer.invoke(IPC.saveMarkdown, defaultName, content),
+  },
 };
 
 contextBridge.exposeInMainWorld("api", api);

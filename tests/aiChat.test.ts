@@ -32,7 +32,9 @@ const notes: ParsedDoc = {
   content: { kind: "text", text: "Newton's laws" },
 };
 
-beforeEach(() => stream.mockReset());
+beforeEach(() => {
+  stream.mockReset();
+});
 
 describe("chat", () => {
   it("streams text and sends documents with caching", async () => {
@@ -50,6 +52,17 @@ describe("chat", () => {
       cache_control: { type: "ephemeral" },
     });
     expect(options.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("adds a trailing system note for side questions during an exam", async () => {
+    stream.mockReturnValue(fakeStream(["Sure"]));
+    await chat([{ role: "user", content: "What does 'net force' mean?" }], [notes], () => {}, new AbortController().signal, "3b");
+
+    const { messages } = stream.mock.calls[0][0];
+    expect(messages.at(-1)).toMatchObject({ role: "system" });
+    expect(messages.at(-1).content).toContain("question 3b");
+    // The cached prefix (documents in the first user turn) is untouched.
+    expect(messages[0].content[0]).toMatchObject({ type: "document" });
   });
 
   it("raises a friendly error on refusal", async () => {

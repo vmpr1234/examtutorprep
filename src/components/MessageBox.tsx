@@ -11,9 +11,10 @@ interface Props {
   onAttach(): void;
   /** Text to place in the box, e.g. from a suggestion chip. */
   draft?: { text: string };
+  placeholder?: string;
 }
 
-export function MessageBox({ busy, onSend, onStop, onAttach, draft }: Props) {
+export function MessageBox({ busy, onSend, onStop, onAttach, draft, placeholder = "Ask about your documents…" }: Props) {
   const [text, setText] = useState("");
   const textarea = useRef<HTMLTextAreaElement>(null);
 
@@ -54,7 +55,7 @@ export function MessageBox({ busy, onSend, onStop, onAttach, draft }: Props) {
         onChange={(e) => setText(e.target.value)}
         onKeyDown={onKeyDown}
         rows={1}
-        placeholder="Ask about your documents…"
+        placeholder={placeholder}
         aria-label="Message"
         className="block w-full resize-none bg-transparent px-4 pt-4 pb-1 text-[15px] leading-6 outline-none placeholder:text-muted"
         style={{ maxHeight: LINE_HEIGHT_PX * MAX_LINES }}

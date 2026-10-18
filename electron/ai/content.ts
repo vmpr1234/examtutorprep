@@ -2,15 +2,13 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { ChatTurn } from "../../src/lib/types";
 import type { ParsedDoc } from "../documents/parse";
 import { MAX_REQUEST_BYTES } from "./config";
+import { DocumentsTooLargeError } from "./errors";
 
 type ContentBlock =
   | Anthropic.Beta.BetaRequestDocumentBlock
   | Anthropic.Beta.BetaTextBlockParam
   | Anthropic.Beta.BetaImageBlockParam;
 type MessageParam = Anthropic.Beta.BetaMessageParam;
-
-/** Thrown when the documents can't fit in a single request. */
-export class DocumentsTooLargeError extends Error {}
 
 /**
  * Converts parsed documents into content blocks. The last block carries a
@@ -71,13 +69,17 @@ export function buildMessages(turns: ChatTurn[], docs: ParsedDoc[]): MessagePara
   return messages;
 }
 
+/** A single user message: documents (cached) followed by the task text. */
+export function userMessageWithDocs(docs: ParsedDoc[], text: string): MessageParam {
+  assertFitsInRequest(docs);
+  return { role: "user", content: [...documentBlocks(docs), { type: "text", text }] };
+}
+
 function assertFitsInRequest(docs: ParsedDoc[]): void {
   const bytes = docs.reduce((sum, { content }) => {
     return sum + (content.kind === "text" ? Buffer.byteLength(content.text) : content.base64.length);
   }, 0);
   if (bytes > MAX_REQUEST_BYTES) {
-    throw new DocumentsTooLargeError(
-      "Your documents are too large to send together. Remove one or two and try again.",
-    );
+    throw new DocumentsTooLargeError();
   }
 }

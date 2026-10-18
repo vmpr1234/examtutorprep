@@ -2,7 +2,22 @@
 
 export const MODEL = "claude-sonnet-5-5";
 
-export const CHAT_MAX_TOKENS = 64000;
+const CHAT_MAX_TOKENS = 64000;
+
+type Effort = "low" | "medium" | "high";
+
+/**
+ * Per-task output limits and reasoning effort. Extraction and marking are
+ * where accuracy matters most; classification and hints are simple.
+ */
+export const TASKS = {
+  chat: { maxTokens: CHAT_MAX_TOKENS, effort: "medium" },
+  classify: { maxTokens: 4000, effort: "low" },
+  extract: { maxTokens: 64000, effort: "high" },
+  mark: { maxTokens: 16000, effort: "high" },
+  hint: { maxTokens: 4000, effort: "low" },
+  summarise: { maxTokens: 16000, effort: "medium" },
+} satisfies Record<string, { maxTokens: number; effort: Effort }>;
 
 /**
  * Server-side refusal fallback: if a safety classifier declines a request
