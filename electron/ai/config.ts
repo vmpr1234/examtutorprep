@@ -1,0 +1,18 @@
+// Single place to change the model and request-wide settings.
+
+export const MODEL = "claude-sonnet-5-5";
+
+export const CHAT_MAX_TOKENS = 64000;
+
+/**
+ * Server-side refusal fallback: if a safety classifier declines a request
+ * (false positives happen, e.g. on chemistry or biology exam content), the
+ * API re-runs it on a fallback model inside the same call.
+ */
+export const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+
+/** SDK-level retries with exponential backoff for 408/409/429/5xx and network errors. */
+export const MAX_RETRIES = 4;
+
+/** The API rejects requests over 32 MB; leave headroom for the conversation. */
+export const MAX_REQUEST_BYTES = 30 * 1024 * 1024;

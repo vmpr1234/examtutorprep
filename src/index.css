@@ -1,0 +1,67 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+:root {
+  --canvas: #f5f4ef;
+  --panel: #ecebe4;
+  --surface: #fbfaf6;
+  --raised: #ffffff;
+  --border: #dddbd2;
+  --text: #2b2a27;
+  --muted: #6f6c64;
+  --accent: #3f6fb5;
+  --accent-contrast: #ffffff;
+  --danger: #b4412f;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #1f1e1c;
+    --panel: #252422;
+    --surface: #2c2b28;
+    --raised: #33322f;
+    --border: #3d3c38;
+    --text: #ecebe6;
+    --muted: #a3a097;
+    --accent: #7ea6e0;
+    --accent-contrast: #14161a;
+    --danger: #e0806f;
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-panel: var(--panel);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--border);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-contrast: var(--accent-contrast);
+  --color-danger: var(--danger);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--text);
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Wide display equations scroll instead of overflowing the message. */
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+}
