@@ -1,7 +1,34 @@
+# Dependencies
 node_modules/
+venv/
+.venv/
+env/
+__pycache__/
+
+# Build output
 out/
 dist/
 release/
+build/
+*.tsbuildinfo
+coverage/
+
+# Environment & secrets
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+api-key.bin
+secrets.*
+
+# Logs
 *.log
-.env*
+npm-debug.log*
+
+# OS / editor
 .DS_Store
+Thumbs.db
+.vscode/
+.idea/
