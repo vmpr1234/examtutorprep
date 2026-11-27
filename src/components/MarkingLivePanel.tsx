@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { findQuestionIndex } from "../lib/marking";
-import { currentQuestion } from "../lib/markingSession";
+import { questionsToRetry } from "../lib/markingSession";
 import { useMarking } from "../store/marking";
 import { AnswerBox } from "./AnswerBox";
 import { Spinner } from "./Spinner";
@@ -27,19 +27,10 @@ export function MarkingLivePanel() {
       const isLast = session.position + 1 >= session.queue.length;
       return (
         <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={next}
-            autoFocus
-            className="rounded-xl bg-accent px-5 py-2 text-sm font-medium text-accent-contrast hover:opacity-90"
-          >
+          <button type="button" onClick={next} autoFocus className="btn-primary">
             {isLast ? "Continue" : "Next question"}
           </button>
-          <button
-            type="button"
-            onClick={tryAgain}
-            className="rounded-xl border border-line px-4 py-2 text-sm hover:border-accent hover:text-accent"
-          >
+          <button type="button" onClick={tryAgain} className="btn-outline">
             Try again
           </button>
         </div>
@@ -56,18 +47,10 @@ export function MarkingLivePanel() {
             {before.uid !== first.uid ? `–Q${before.id}` : ""}, or finish now?
           </p>
           <div className="mt-3 flex gap-2">
-            <button
-              type="button"
-              onClick={goBackToEarlier}
-              className="rounded-xl bg-accent px-4 py-2 text-sm font-medium text-accent-contrast hover:opacity-90"
-            >
+            <button type="button" onClick={goBackToEarlier} className="btn-primary">
               Do the earlier questions
             </button>
-            <button
-              type="button"
-              onClick={() => void finishExam()}
-              className="rounded-xl border border-line px-4 py-2 text-sm hover:border-accent hover:text-accent"
-            >
+            <button type="button" onClick={finishExam} className="btn-outline">
               Finish now
             </button>
           </div>
@@ -77,8 +60,31 @@ export function MarkingLivePanel() {
     case "summarising":
       return <Spinner label="Adding up your results…" />;
     case "done":
-      return null;
+      return <ResultsActions />;
   }
+}
+
+/** What to do after the results: shown right below the results card. */
+function ResultsActions() {
+  const { session, retryIncorrect, exportResults, exit } = useMarking();
+  return (
+    <div className="flex flex-wrap gap-2">
+      <button
+        type="button"
+        onClick={retryIncorrect}
+        disabled={!session || questionsToRetry(session).length === 0}
+        className="btn-primary"
+      >
+        Retry incorrect questions
+      </button>
+      <button type="button" onClick={() => void exportResults()} className="btn-outline">
+        Export results
+      </button>
+      <button type="button" onClick={exit} className="btn-outline">
+        Exit Marking Mode
+      </button>
+    </div>
+  );
 }
 
 function StartChooser() {
@@ -129,20 +135,11 @@ function StartChooser() {
           aria-label="Question number"
           className="w-64 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm outline-none focus:border-accent"
         />
-        <button type="submit" disabled={!typed.trim()} className="rounded-lg px-3 py-1.5 text-sm hover:bg-panel disabled:opacity-40">
+        <button type="submit" disabled={!typed.trim()} className="btn-ghost">
           Go
         </button>
       </form>
       {error && <p className="mt-2 text-sm text-danger">{error}</p>}
     </div>
   );
-}
-
-/** "Q3b · 4 of 12 done" for the Marking Mode bar. */
-export function useMarkingProgress(): string | undefined {
-  const session = useMarking((s) => s.session);
-  if (!session || session.questions.length === 0) return undefined;
-  const done = Object.keys(session.results).length;
-  const q = ["answering", "marking", "marked"].includes(session.phase) ? currentQuestion(session) : undefined;
-  return `${q ? `Q${q.id} · ` : ""}${done} of ${session.questions.length} done`;
 }

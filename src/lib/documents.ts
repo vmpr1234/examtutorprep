@@ -19,3 +19,5 @@ export function docTypeForName(name: string): DocType | undefined {
   if (dot < 0) return undefined;
   return EXTENSION_TYPES[name.slice(dot).toLowerCase()];
 }
+
+export const pagesLabel = (n: number) => `${n} ${n === 1 ? "page" : "pages"}`;

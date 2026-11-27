@@ -2,7 +2,7 @@
 // judges each criterion; marks, totals and verdicts are computed here.
 
 import type { ExtractOutput, MarkOutput } from "./schemas";
-import type { DocRole, ExamQuestion, MarkResult, Verdict } from "./types";
+import type { DocRole, ExamQuestion, ExamSummary, MarkResult, Verdict } from "./types";
 
 /** Instant role guess from a file name, used until the AI's guess arrives (or if it fails). */
 export function guessRoleFromName(name: string): DocRole {
@@ -156,6 +156,21 @@ export function computeScore(questions: ExamQuestion[], results: Record<string, 
     marksAwarded,
     percentage: totalMarks > 0 ? Math.round((marksAwarded / totalMarks) * 100) : 0,
     weakTopics,
+  };
+}
+
+/** Builds the results summary. Totals come from `score`; the AI only supplies the overview and per-topic advice. */
+export function toSummary(score: Score, overview: string, suggestions = new Map<string, string>()): ExamSummary {
+  return {
+    totalMarks: score.totalMarks,
+    marksAwarded: score.marksAwarded,
+    percentage: score.percentage,
+    overview,
+    topicsToRevise: score.weakTopics.map((t) => ({
+      topic: t.topic,
+      marksLost: t.marksLost,
+      suggestion: suggestions.get(t.topic.toLowerCase()) || `Review ${t.topic} and practise similar questions.`,
+    })),
   };
 }
 

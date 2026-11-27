@@ -1,43 +1,32 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
+import { SECTIONS } from "../lib/sections";
+import { useChat } from "../store/chat";
+import { useDocuments } from "../store/documents";
+import { useMarking } from "../store/marking";
+import { useSection } from "../store/section";
+import { useSettings } from "../store/settings";
 import { ArrowUpIcon, PaperclipIcon, StopIcon } from "./icons";
 
-const LINE_HEIGHT_PX = 24;
-const MAX_LINES = 8;
-
-interface Props {
-  busy: boolean;
-  onSend(text: string): void;
-  onStop(): void;
-  onAttach(): void;
-  /** Text to place in the box, e.g. from a suggestion chip. */
-  draft?: { text: string };
-  placeholder?: string;
-}
-
-export function MessageBox({ busy, onSend, onStop, onAttach, draft, placeholder = "Ask about your documents…" }: Props) {
-  const [text, setText] = useState("");
+export function MessageBox() {
+  const { draft, setDraft, send, cancel, activeRequestId } = useChat();
+  const { hasApiKey, openDialog } = useSettings();
+  const pickAndUpload = useDocuments((s) => s.pickAndUpload);
+  const section = useSection((s) => s.section);
+  const markingActive = useMarking((s) => s.session !== undefined) && section === "exam";
   const textarea = useRef<HTMLTextAreaElement>(null);
 
-  useLayoutEffect(() => {
-    if (!draft) return;
-    setText(draft.text);
-    textarea.current?.focus();
+  // A suggestion chip fills the box: put the cursor there.
+  useEffect(() => {
+    if (draft) textarea.current?.focus();
   }, [draft]);
 
-  // Grow with the content up to MAX_LINES, then scroll.
-  useLayoutEffect(() => {
-    const el = textarea.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, LINE_HEIGHT_PX * MAX_LINES)}px`;
-  }, [text]);
-
-  const canSend = text.trim().length > 0 && !busy;
+  const busy = Boolean(activeRequestId);
+  const canSend = draft.trim().length > 0 && !busy;
 
   function submit() {
     if (!canSend) return;
-    onSend(text);
-    setText("");
+    if (!hasApiKey) return openDialog();
+    void send(draft);
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
@@ -48,23 +37,23 @@ export function MessageBox({ busy, onSend, onStop, onAttach, draft, placeholder 
   }
 
   return (
-    <div className="rounded-2xl border border-line bg-surface shadow-[0_2px_12px_rgba(0,0,0,0.06)] focus-within:border-muted/50 dark:shadow-[0_2px_12px_rgba(0,0,0,0.3)]">
+    <div className="border border-line bg-surface shadow-[0_2px_12px_rgba(0,0,0,0.06)] focus-within:border-muted/50 dark:shadow-[0_2px_12px_rgba(0,0,0,0.3)]">
       <textarea
         ref={textarea}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
         onKeyDown={onKeyDown}
         rows={1}
-        placeholder={placeholder}
+        placeholder={markingActive ? "Ask a side question… (this won't submit an answer)" : SECTIONS[section].placeholder}
         aria-label="Message"
-        className="block w-full resize-none bg-transparent px-4 pt-4 pb-1 text-[15px] leading-6 outline-none placeholder:text-muted"
-        style={{ maxHeight: LINE_HEIGHT_PX * MAX_LINES }}
+        // Grows with the content up to 8 lines (8 × 1.5rem), then scrolls.
+        className="block max-h-48 w-full field-sizing-content resize-none bg-transparent px-4 pt-4 pb-1 text-[15px] leading-6 outline-none placeholder:text-muted"
       />
       <div className="flex items-center justify-between px-2.5 pb-2.5">
         <button
           type="button"
-          onClick={onAttach}
-          className="rounded-lg p-2 text-muted hover:bg-panel hover:text-ink"
+          onClick={() => void pickAndUpload(section)}
+          className="p-2 text-muted hover:bg-panel hover:text-ink"
           aria-label="Attach documents"
           title="Attach documents"
         >
@@ -73,8 +62,8 @@ export function MessageBox({ busy, onSend, onStop, onAttach, draft, placeholder 
         {busy ? (
           <button
             type="button"
-            onClick={onStop}
-            className="flex size-9 items-center justify-center rounded-full bg-ink text-canvas hover:opacity-85"
+            onClick={cancel}
+            className="flex size-9 items-center justify-center bg-ink text-canvas hover:opacity-85"
             aria-label="Stop response"
             title="Stop"
           >
@@ -85,7 +74,7 @@ export function MessageBox({ busy, onSend, onStop, onAttach, draft, placeholder 
             type="button"
             onClick={submit}
             disabled={!canSend}
-            className="flex size-9 items-center justify-center rounded-full bg-accent text-accent-contrast transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-30"
+            className="flex size-9 items-center justify-center bg-accent text-accent-contrast transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-30"
             aria-label="Send message"
             title="Send"
           >

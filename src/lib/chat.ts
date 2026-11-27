@@ -1,9 +1,6 @@
 import type { ChatTurn } from "./types";
 
 export interface ChatMessage {
-  id: string;
-  /** Position in the conversation; see seq.ts. */
-  seq: number;
   role: "user" | "assistant";
   content: string;
   status: "streaming" | "done" | "error";

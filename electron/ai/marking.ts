@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { computeScore, formatMarks, guessRoleFromName, normaliseQuestions } from "../../src/lib/marking";
+import { computeScore, formatMarks, guessRoleFromName, normaliseQuestions, toSummary } from "../../src/lib/marking";
 import {
   classifyOutputSchema,
   extractOutputSchema,
@@ -148,15 +148,5 @@ export async function summariseResults(
   });
 
   const suggestions = new Map(output.suggestions.map((s) => [s.topic.trim().toLowerCase(), s.suggestion.trim()]));
-  return {
-    totalMarks: score.totalMarks,
-    marksAwarded: score.marksAwarded,
-    percentage: score.percentage,
-    overview: output.overview.trim(),
-    topicsToRevise: score.weakTopics.map((t) => ({
-      topic: t.topic,
-      marksLost: t.marksLost,
-      suggestion: suggestions.get(t.topic.toLowerCase()) || `Review ${t.topic} and practise similar questions.`,
-    })),
-  };
+  return toSummary(score, output.overview.trim(), suggestions);
 }

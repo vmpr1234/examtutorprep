@@ -46,13 +46,13 @@ export function MarkingCard({ question, result }: { question: ExamQuestion; resu
           <div className="grid gap-3 text-sm sm:grid-cols-2">
             {result.whatWentWell && (
               <div>
-                <div className="mb-1 text-xs font-semibold tracking-wider text-muted uppercase">What went well</div>
+                <div className="eyebrow mb-1 text-muted">What went well</div>
                 <Markdown text={result.whatWentWell} compact className="leading-relaxed" />
               </div>
             )}
             {result.whatWentWrong && (
               <div>
-                <div className="mb-1 text-xs font-semibold tracking-wider text-muted uppercase">What to improve</div>
+                <div className="eyebrow mb-1 text-muted">What to improve</div>
                 <Markdown text={result.whatWentWrong} compact className="leading-relaxed" />
               </div>
             )}

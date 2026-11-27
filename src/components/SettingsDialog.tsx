@@ -1,14 +1,24 @@
 import { useState, type FormEvent } from "react";
+import { useDocuments } from "../store/documents";
+import { useProfile } from "../store/profile";
+import { seedSampleLessons } from "../store/seed";
 import { useSettings } from "../store/settings";
+import { loadTestPack } from "../store/testPack";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { Modal } from "./Modal";
 
 export function SettingsDialog() {
   const { hasApiKey, saveKey, clearKey, closeDialog } = useSettings();
   const [key, setKey] = useState("");
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
+  const { name, setName } = useProfile();
+  const fileCount = useDocuments((s) => s.docs.length);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!key.trim()) return;
     setSaving(true);
     setError(undefined);
     const message = await saveKey(key);
@@ -18,17 +28,10 @@ export function SettingsDialog() {
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-6">
-      <form
-        onSubmit={onSubmit}
-        className="w-full max-w-md rounded-2xl border border-line bg-surface p-6 shadow-xl"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="settings-title"
-      >
-        <h2 id="settings-title" className="text-lg font-semibold">
-          {hasApiKey ? "Settings" : "Welcome to Exam Prep Assistant"}
-        </h2>
+    // Without a saved key the dialog can't be dismissed: the app needs one.
+    <Modal label="Settings" onClose={hasApiKey ? closeDialog : undefined} className="max-w-md">
+      <form onSubmit={onSubmit} className="p-6">
+        <h2 className="text-lg font-semibold">{hasApiKey ? "Settings" : "Welcome to Exam Prep Assistant"}</h2>
         <p className="mt-2 text-sm leading-relaxed text-muted">
           {hasApiKey
             ? "An API key is saved. Enter a new one to replace it."
@@ -61,34 +64,89 @@ export function SettingsDialog() {
         />
         {error && <p className="mt-2 text-sm text-danger">{error}</p>}
 
+        <label className="mt-5 block text-sm font-medium" htmlFor="user-name">
+          Your name <span className="font-normal text-muted">(optional, used in the Tutor Prep greeting)</span>
+        </label>
+        <input
+          id="user-name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          className="mt-1.5 w-full rounded-xl border border-line bg-raised px-3 py-2 text-sm outline-none focus:border-accent"
+        />
+
+        <div className="mt-5 border border-line p-3">
+          <div className="text-sm font-medium">Saved files</div>
+          <p className="mt-0.5 text-xs leading-relaxed text-muted">
+            Uploaded files are saved on this computer, so they are here next time you open the app.{" "}
+            {fileCount > 0 ? `${fileCount} saved.` : "None saved yet."}
+          </p>
+          <button
+            type="button"
+            disabled={fileCount === 0}
+            onClick={() => setConfirmDelete(true)}
+            className="mt-2 border border-line bg-raised px-3 py-1.5 text-sm text-danger hover:border-danger disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            Delete all uploaded files
+          </button>
+        </div>
+
+        {import.meta.env.DEV && hasApiKey && (
+          <div className="mt-5 border border-dashed border-line p-3">
+            <div className="text-sm font-medium">Testing (development only)</div>
+            <p className="mt-0.5 text-xs leading-relaxed text-muted">
+              Adds the fake student Mia Hartley with her lesson log, calendar and the 10 sample files from testdata/tutor-prep. Safe to run again.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                closeDialog();
+                void loadTestPack();
+              }}
+              className="mt-2 border border-line bg-raised px-3 py-1.5 text-sm hover:border-accent hover:text-accent"
+            >
+              Load Mia test pack
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                closeDialog();
+                void seedSampleLessons(true);
+              }}
+              className="mt-2 ml-2 border border-line bg-raised px-3 py-1.5 text-sm hover:border-accent hover:text-accent"
+            >
+              Add the sample Maths and English lessons again
+            </button>
+          </div>
+        )}
+
         <div className="mt-6 flex items-center gap-2">
           {hasApiKey && (
-            <button
-              type="button"
-              onClick={() => void clearKey()}
-              className="mr-auto text-sm text-danger hover:underline"
-            >
-              Remove saved key
-            </button>
+            <>
+              <button type="button" onClick={() => void clearKey()} className="mr-auto text-sm text-danger hover:underline">
+                Remove saved key
+              </button>
+              <button type="button" onClick={closeDialog} className="btn-ghost">
+                Cancel
+              </button>
+            </>
           )}
-          {hasApiKey && (
-            <button
-              type="button"
-              onClick={closeDialog}
-              className="rounded-xl px-4 py-2 text-sm hover:bg-panel"
-            >
-              Cancel
-            </button>
-          )}
-          <button
-            type="submit"
-            disabled={!key.trim() || saving}
-            className="ml-auto rounded-xl bg-accent px-4 py-2 text-sm font-medium text-accent-contrast hover:opacity-90 disabled:opacity-40"
-          >
+          <button type="submit" disabled={!key.trim() || saving} className="btn-primary ml-auto">
             {saving ? "Checking key…" : "Save key"}
           </button>
         </div>
       </form>
-    </div>
+      {confirmDelete && (
+        <ConfirmDialog
+          title="Delete all uploaded files?"
+          body={`All ${fileCount} saved files are removed from this computer, in every student's workspace. Your lesson logs, plans and worksheets are kept.`}
+          confirmLabel="Delete files"
+          onConfirm={() => {
+            setConfirmDelete(false);
+            void useDocuments.getState().deleteAll();
+          }}
+          onCancel={() => setConfirmDelete(false)}
+        />
+      )}
+    </Modal>
   );
 }

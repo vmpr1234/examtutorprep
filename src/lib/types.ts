@@ -1,5 +1,13 @@
 // Core data types shared by the main process and the renderer.
 
+import type { MarkResult } from "./schemas";
+
+export type { ExamQuestion, MarkResult } from "./schemas";
+export type Verdict = MarkResult["verdict"];
+
+/** The two parts of the app, each with its own documents and conversation. */
+export type Section = "exam" | "lesson";
+
 export type DocRole = "exam" | "guide" | "notes";
 
 export type DocType = "pdf" | "docx" | "txt" | "md" | "image";
@@ -12,32 +20,17 @@ export interface UploadedDoc {
   pages?: number;
 }
 
-export interface ExamQuestion {
-  /** Unique within a session, even when two papers both have a "3b". */
-  uid: string;
-  id: string; // e.g. "3b"
-  sourceDocId: string;
-  text: string;
-  marks: number;
-  marksEstimated: boolean;
-  topic: string;
-  criteria: { description: string; marks: number }[];
-  modelSolution: string;
-}
-
-export type Verdict = "correct" | "partial" | "incorrect" | "skipped";
-
-export interface MarkResult {
-  /** The question's uid. */
-  questionId: string;
-  verdict: Verdict;
-  marksAwarded: number;
-  /** marks = marks awarded for the criterion, out of available. */
-  criteria: { description: string; met: boolean; marks: number; available: number }[];
-  whatWentWell: string;
-  whatWentWrong: string;
-  attempts: number;
-  hintUsed: boolean;
+/** What the AI makes of a freshly uploaded document. */
+export interface DocInsight {
+  docId: string;
+  /** 2-4 sentences on what the document is. */
+  summary: string;
+  /** Where in the app it is most useful. */
+  usage: string;
+  /** Sections the AI thinks it suits. Advisory only: the user decides. */
+  sections: Section[];
+  /** A short folder name, e.g. "Past papers". */
+  folder: string;
 }
 
 export interface ExamSummary {

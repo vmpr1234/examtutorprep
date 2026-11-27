@@ -11,6 +11,9 @@ const api: ExamPrepApi = {
     pickAndUpload: () => ipcRenderer.invoke(IPC.pickAndUpload),
     uploadPaths: (paths) => ipcRenderer.invoke(IPC.uploadPaths, paths),
     remove: (id) => ipcRenderer.invoke(IPC.removeDocument, id),
+    list: () => ipcRenderer.invoke(IPC.listDocuments),
+    clearAll: () => ipcRenderer.invoke(IPC.clearDocuments),
+    categorise: (docIds, folders, section) => ipcRenderer.invoke(IPC.categorise, docIds, folders, section),
     pathForFile: (file) => webUtils.getPathForFile(file),
   },
   chat: {
@@ -30,6 +33,17 @@ const api: ExamPrepApi = {
     summarise: (request) => ipcRenderer.invoke(IPC.summarise, request),
     pickAnswerImages: () => ipcRenderer.invoke(IPC.pickAnswerImages),
     releaseAnswerImages: (ids) => ipcRenderer.send(IPC.releaseAnswerImages, ids),
+  },
+  context: {
+    derive: (docIds, section, existing) => ipcRenderer.invoke(IPC.deriveContext, docIds, section, existing),
+  },
+  tutor: {
+    generate: (request) => ipcRenderer.invoke(IPC.generateMaterial, request),
+    differentiate: (request) => ipcRenderer.invoke(IPC.differentiate, request),
+    markWork: (request) => ipcRenderer.invoke(IPC.markWork, request),
+  },
+  dev: {
+    testPackPaths: () => ipcRenderer.invoke(IPC.testPackPaths),
   },
   files: {
     saveMarkdown: (defaultName, content) => ipcRenderer.invoke(IPC.saveMarkdown, defaultName, content),

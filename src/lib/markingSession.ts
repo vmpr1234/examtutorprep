@@ -28,40 +28,21 @@ export interface Session {
   position: number;
   /** Index the student chose to start from. */
   startIndex: number;
-  round: "main" | "earlier" | "retry";
   phase: Phase;
 }
 
-export function createSession(
-  id: string,
-  docs: { exams: UploadedDoc[]; guides: UploadedDoc[]; notes: UploadedDoc[] },
-): Session {
-  return {
-    id,
-    ...docs,
-    questions: [],
-    results: {},
-    hints: {},
-    queue: [],
-    position: 0,
-    startIndex: 0,
-    round: "main",
-    phase: "preparing",
-  };
-}
+export type Selection = Pick<Session, "exams" | "guides" | "notes">;
 
-export function withQuestions(session: Session, questions: ExamQuestion[]): Session {
-  return { ...session, questions, phase: "choosingStart" };
+export function createSession(id: string, docs: Selection): Session {
+  return { id, ...docs, questions: [], results: {}, hints: {}, queue: [], position: 0, startIndex: 0, phase: "preparing" };
 }
 
 export function startAt(session: Session, index: number): Session {
-  const start = Math.min(Math.max(0, index), session.questions.length - 1);
   return {
     ...session,
-    queue: session.questions.slice(start).map((q) => q.uid),
+    queue: session.questions.slice(index).map((q) => q.uid),
     position: 0,
-    startIndex: start,
-    round: "main",
+    startIndex: index,
     phase: "answering",
   };
 }
@@ -69,6 +50,16 @@ export function startAt(session: Session, index: number): Session {
 export function currentQuestion(session: Session): ExamQuestion | undefined {
   const uid = session.queue[session.position];
   return session.questions.find((q) => q.uid === uid);
+}
+
+/** The student can still finish the exam from here (not mid-marking, summarising or done). */
+export function canFinish(session: Session): boolean {
+  return ["choosingStart", "answering", "marked", "endOfPaper"].includes(session.phase);
+}
+
+/** A question is on screen, so side questions in chat must not give its answer away. */
+export function questionOpen(session: Session): boolean {
+  return ["answering", "marking", "marked"].includes(session.phase);
 }
 
 export function recordMark(session: Session, result: MarkResult): Session {
@@ -91,22 +82,15 @@ export function skip(session: Session, skipped: MarkResult): Session {
   return advance({ ...session, results });
 }
 
-export function tryAgain(session: Session): Session {
-  return { ...session, phase: "answering" };
-}
-
 /** Moves to the next question in the round, or to the end-of-round step. */
 export function advance(session: Session): Session {
   const position = session.position + 1;
   if (position < session.queue.length) return { ...session, position, phase: "answering" };
-  const earlier = unattemptedBefore(session, session.startIndex);
-  if (session.round === "main" && earlier.length > 0) return { ...session, position, phase: "endOfPaper" };
-  return { ...session, position, phase: "summarising" };
+  return { ...session, position, phase: unattemptedBefore(session).length > 0 ? "endOfPaper" : "summarising" };
 }
 
 export function goBackToEarlier(session: Session): Session {
-  const queue = unattemptedBefore(session, session.startIndex);
-  return { ...session, queue, position: 0, round: "earlier", phase: queue.length ? "answering" : "summarising" };
+  return { ...session, queue: unattemptedBefore(session), position: 0, phase: "answering" };
 }
 
 /** Questions to redo: anything not fully correct, including skipped and unanswered ones. */
@@ -115,21 +99,13 @@ export function questionsToRetry(session: Session): string[] {
 }
 
 export function retryIncorrect(session: Session): Session {
-  const queue = questionsToRetry(session);
-  return { ...session, queue, position: 0, round: "retry", phase: queue.length ? "answering" : "done" };
+  return { ...session, queue: questionsToRetry(session), position: 0, phase: "answering" };
 }
 
-export function finish(session: Session): Session {
-  return { ...session, phase: "summarising" };
-}
-
-export function done(session: Session): Session {
-  return { ...session, phase: "done" };
-}
-
-function unattemptedBefore(session: Session, index: number): string[] {
+/** Questions before the starting point that were never answered or skipped. */
+function unattemptedBefore(session: Session): string[] {
   return session.questions
-    .slice(0, index)
+    .slice(0, session.startIndex)
     .filter((q) => !session.results[q.uid])
     .map((q) => q.uid);
 }

@@ -11,5 +11,5 @@
     "isolatedModules": true,
     "types": ["node"]
   },
-  "include": ["electron", "src/lib", "tests", "electron.vite.config.ts", "vitest.config.mts"]
+  "include": ["electron", "src/lib", "src/global.d.ts", "tests", "electron.vite.config.ts", "vitest.config.mts"]
 }

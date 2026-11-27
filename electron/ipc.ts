@@ -1,14 +1,19 @@
-import { BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, type WebContents } from "electron";
-import { writeFile } from "node:fs/promises";
-import { basename } from "node:path";
+import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, type WebContents } from "electron";
+import { readdir, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { z } from "zod";
 import { IPC, type ChatEvent, type Outcome, type Result, type UploadResult } from "../src/lib/ipc";
 import { SUPPORTED_EXTENSIONS } from "../src/lib/documents";
 import { examQuestionSchema, markResultSchema } from "../src/lib/schemas";
 import {
+  categoriseDocuments,
   chat,
+  differentiateMaterial,
+  generateMaterial,
+  markStudentWork,
   classifyDocuments,
   clientForKey,
+  deriveContext,
   extractQuestions,
   friendlyError,
   giveHint,
@@ -19,7 +24,7 @@ import {
 import { MODEL } from "./ai/config";
 import { addAnswerImage, getAnswerImages, releaseAnswerImages } from "./attachments";
 import { DocumentError, parseDocument } from "./documents/parse";
-import { documentStore } from "./documents/store";
+import { documentStore } from "./documents/instance";
 import { normaliseImage } from "./images";
 import { clearApiKey, loadApiKey, saveApiKey } from "./keyStore";
 
@@ -28,6 +33,7 @@ const apiKeySchema = z.string().trim().min(1).max(500);
 const pathsSchema = z.array(z.string().min(1).max(4096)).max(50);
 const idSchema = z.string().min(1).max(100);
 const idsSchema = z.array(idSchema).max(100);
+const sectionSchema = z.enum(["exam", "lesson"]);
 const chatRequestSchema = z.object({
   requestId: idSchema,
   docIds: idsSchema,
@@ -36,6 +42,9 @@ const chatRequestSchema = z.object({
     .min(1)
     .max(500),
   currentQuestionId: z.string().max(200).optional(),
+  section: sectionSchema,
+  focus: z.string().max(5_000),
+  context: z.string().max(5_000),
 });
 const markRequestSchema = z.object({
   question: examQuestionSchema,
@@ -53,6 +62,34 @@ const summariseRequestSchema = z.object({
   questions: z.array(examQuestionSchema).max(500),
   results: z.record(z.string(), markResultSchema),
   notesDocIds: idsSchema,
+});
+const materialInputSchema = z.object({
+  title: z.string().max(300),
+  instructions: z.string().max(3_000),
+  questions: z
+    .array(z.object({ text: z.string().max(5_000), marks: z.number().min(0).max(100), answer: z.string().max(5_000), working: z.string().max(5_000) }))
+    .max(60),
+});
+const studentContextSchema = z.string().max(8_000);
+const materialRequestSchema = z.object({
+  kind: z.enum(["worksheet", "quiz"]),
+  topic: z.string().trim().min(1).max(300),
+  count: z.number().int().min(1).max(40),
+  level: z.enum(["support", "standard", "stretch"]),
+  notes: z.string().max(2_000),
+  docIds: idsSchema,
+  studentContext: studentContextSchema,
+});
+const differentiateRequestSchema = z.object({
+  material: materialInputSchema,
+  docIds: idsSchema,
+  studentContext: studentContextSchema,
+});
+const markWorkRequestSchema = z.object({
+  workDocId: idSchema,
+  guideDocId: idSchema.optional(),
+  subject: z.string().max(200),
+  studentContext: studentContextSchema,
 });
 const saveMarkdownSchema = z.tuple([z.string().max(200), z.string().max(5_000_000)]);
 
@@ -101,8 +138,58 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC.uploadPaths, (_e, raw: unknown) => ingest(pathsSchema.parse(raw)));
 
+  ipcMain.handle(IPC.listDocuments, () => documentStore.list());
+
+  ipcMain.handle(IPC.clearDocuments, () => documentStore.clearAll());
+
   ipcMain.handle(IPC.removeDocument, (_e, raw: unknown) => {
     documentStore.remove(idSchema.parse(raw));
+  });
+
+  ipcMain.handle(IPC.categorise, (_e, rawIds: unknown, rawFolders: unknown, rawSection: unknown) =>
+    outcome(() =>
+      categoriseDocuments(
+        documentStore.get(idsSchema.parse(rawIds)),
+        z.array(z.string().max(100)).max(200).parse(rawFolders),
+        sectionSchema.parse(rawSection),
+      ),
+    ),
+  );
+
+  ipcMain.handle(IPC.generateMaterial, (_e, raw: unknown) =>
+    outcome(() => {
+      const request = materialRequestSchema.parse(raw);
+      return generateMaterial(request, documentStore.get(request.docIds));
+    }),
+  );
+
+  ipcMain.handle(IPC.differentiate, (_e, raw: unknown) =>
+    outcome(() => {
+      const request = differentiateRequestSchema.parse(raw);
+      return differentiateMaterial(request, documentStore.get(request.docIds));
+    }),
+  );
+
+  ipcMain.handle(IPC.markWork, (_e, raw: unknown) =>
+    outcome(() => {
+      const request = markWorkRequestSchema.parse(raw);
+      const [work] = documentStore.get([request.workDocId]);
+      if (!work) throw new DocumentError("That file is no longer uploaded.");
+      const [guide] = request.guideDocId ? documentStore.get([request.guideDocId]) : [];
+      return markStudentWork(request, work, guide);
+    }),
+  );
+
+  // Development only: the sample files in testdata/tutor-prep, so the new features can be tried quickly.
+  ipcMain.handle(IPC.testPackPaths, async (): Promise<string[]> => {
+    if (app.isPackaged) return [];
+    const dir = join(app.getAppPath(), "testdata", "tutor-prep");
+    try {
+      const names = (await readdir(dir)).filter((n) => /^\d\d_/.test(n) && SUPPORTED_EXTENSIONS.some((ext) => n.toLowerCase().endsWith(ext)));
+      return names.sort().map((n) => join(dir, n));
+    } catch {
+      return [];
+    }
   });
 
   ipcMain.handle(IPC.chatSend, async (event, raw: unknown) => {
@@ -117,6 +204,7 @@ export function registerIpcHandlers(): void {
         (text) => send({ requestId: request.requestId, kind: "delta", text }),
         controller.signal,
         request.currentQuestionId,
+        { section: request.section, focus: request.focus, context: request.context },
       );
       send({ requestId: request.requestId, kind: "done" });
     } catch (error) {
@@ -173,6 +261,16 @@ export function registerIpcHandlers(): void {
       const request = summariseRequestSchema.parse(raw);
       return summariseResults(request.questions, request.results, documentStore.get(request.notesDocIds));
     }),
+  );
+
+  ipcMain.handle(IPC.deriveContext, (_e, rawIds: unknown, rawSection: unknown, rawExisting: unknown) =>
+    outcome(() =>
+      deriveContext(
+        documentStore.get(idsSchema.parse(rawIds)),
+        sectionSchema.parse(rawSection),
+        z.string().max(5_000).parse(rawExisting),
+      ),
+    ),
   );
 
   ipcMain.handle(IPC.pickAnswerImages, (event) =>

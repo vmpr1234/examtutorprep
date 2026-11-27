@@ -1,168 +1,138 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type DragEvent } from "react";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { Conversation } from "./components/Conversation";
 import { DocumentPicker } from "./components/DocumentPicker";
 import { DocumentSidebar } from "./components/DocumentSidebar";
+import { FileDialog } from "./components/FileDialog";
 import { MarkingBar } from "./components/MarkingBar";
 import { MarkingModeButton } from "./components/MarkingModeButton";
 import { MessageBox } from "./components/MessageBox";
+import { CalendarBoard } from "./components/CalendarBoard";
+import { LessonLogBoard } from "./components/LessonLogBoard";
+import { MaterialsBoard } from "./components/MaterialsBoard";
+import { ModeButton } from "./components/ModeButton";
+import { PlanningBoard } from "./components/PlanningBoard";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Toasts } from "./components/Toasts";
 import { UploadIcon } from "./components/icons";
 import { useChat } from "./store/chat";
-import { useDocuments } from "./store/documents";
+import { useDocuments, useSectionDocs } from "./store/documents";
 import { useMarking } from "./store/marking";
+import { seedSampleLessons } from "./store/seed";
+import { useTutorView, type TutorView } from "./store/tutorView";
+import { useSection } from "./store/section";
 import { useSettings } from "./store/settings";
 
-type Confirm = "finish" | "exit";
+const CONFIRMS = {
+  finish: {
+    title: "Finish the exam?",
+    body: "Questions you haven't answered will score 0. You'll see your results straight away.",
+    confirmLabel: "Finish exam",
+  },
+  exit: {
+    title: "Exit Marking Mode?",
+    body: "This exam won't be finished or scored. Your answers so far stay in the conversation.",
+    confirmLabel: "Exit",
+  },
+};
+
+const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes("Files");
 
 export default function App() {
-  const { messages, activeRequestId, send, cancel, handleEvent } = useChat();
-  const { docs, pickAndUpload, uploadFiles } = useDocuments();
+  const hasDocuments = useSectionDocs().length > 0;
+  const section = useSection((s) => s.section);
+  const uploadFiles = useDocuments((s) => s.uploadFiles);
   const { hasApiKey, dialogOpen, load, openDialog } = useSettings();
-  const marking = useMarking();
-  const [draft, setDraft] = useState<{ text: string }>();
-  const [confirm, setConfirm] = useState<Confirm>();
-  const dragging = useFileDrop(uploadFiles);
+  const session = useMarking((s) => s.session);
+  const pickerOpen = useMarking((s) => s.pickerOpen);
+  const { enter, exit, finishExam } = useMarking.getState(); // actions never change
+  const tutorView = useTutorView((s) => s.view);
+  const toggleTutorView = useTutorView((s) => s.toggle);
+  const view: TutorView = section === "lesson" ? tutorView : "chat";
+  const [confirm, setConfirm] = useState<keyof typeof CONFIRMS>();
+  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  useEffect(() => window.api.chat.onEvent(handleEvent), [handleEvent]);
+  // Bring back the files saved last time. In development builds only, then load the sample lessons once;
+  // an installed app never adds a made-up student.
+  useEffect(() => {
+    void useDocuments
+      .getState()
+      .hydrate()
+      .then(() => (import.meta.env.DEV ? seedSampleLessons() : undefined));
+  }, []);
 
-  function onSend(text: string) {
-    if (!hasApiKey) return openDialog();
-    void send(text);
-  }
+  useEffect(() => window.api.chat.onEvent(useChat.getState().handleEvent), []);
 
   function toggleMarking() {
-    if (!marking.active) {
-      if (!hasApiKey) return openDialog();
-      return marking.enter();
-    }
+    if (!session) return hasApiKey ? enter() : openDialog();
     // Leaving mid-exam loses the session, so check first.
-    const phase = marking.session?.phase;
-    if (phase && phase !== "done" && phase !== "preparing") setConfirm("exit");
-    else marking.exit();
+    if (session.phase === "done" || session.phase === "preparing") exit();
+    else setConfirm("exit");
   }
 
-  const phase = marking.session?.phase;
-
   return (
-    <div className="flex h-full">
+    <div className="flex h-full" onDragOver={(e) => hasFiles(e) && (e.preventDefault(), setDragging(true))}>
       <DocumentSidebar />
 
       <main className="flex min-w-0 flex-1 flex-col">
-        {marking.active && <MarkingBar onFinish={() => setConfirm("finish")} />}
-
-        <Conversation
-          messages={messages}
-          feed={marking.feed}
-          markingActive={marking.active}
-          livePanelKey={`${phase}:${marking.session?.position}`}
-          hasDocuments={docs.length > 0}
-          onSuggestion={(text) => setDraft({ text })}
-          onExitMarking={marking.exit}
-        />
+        {section === "exam" && session && <MarkingBar onFinish={() => setConfirm("finish")} />}
+        {view === "plan" ? <PlanningBoard /> : view === "log" ? <LessonLogBoard /> : view === "calendar" ? <CalendarBoard /> : view === "materials" ? <MaterialsBoard /> : <Conversation />}
 
         <div className="mx-auto w-full max-w-3xl px-6 pb-5">
-          <MessageBox
-            busy={Boolean(activeRequestId)}
-            onSend={onSend}
-            onStop={cancel}
-            onAttach={() => void pickAndUpload()}
-            draft={draft}
-            placeholder={marking.active ? "Ask a side question… (this won't submit an answer)" : undefined}
-          />
-          <div className="mt-3 flex justify-center">
-            <MarkingModeButton hasDocuments={docs.length > 0} active={marking.active} onToggle={toggleMarking} />
-          </div>
+          {view === "chat" && <MessageBox />}
+          {section === "exam" && (
+            <div className="mt-3 flex justify-center">
+              <MarkingModeButton hasDocuments={hasDocuments} active={Boolean(session)} onToggle={toggleMarking} />
+            </div>
+          )}
+          {section === "lesson" && (
+            <div className="mt-3 flex flex-wrap justify-center gap-2">
+              <ModeButton label="Planning Mode" active={view === "plan"} onToggle={() => toggleTutorView("plan")} />
+              <ModeButton label="Lesson Log" active={view === "log"} onToggle={() => toggleTutorView("log")} />
+              <ModeButton label="Calendar" active={view === "calendar"} onToggle={() => toggleTutorView("calendar")} />
+              <ModeButton label="Materials" active={view === "materials"} onToggle={() => toggleTutorView("materials")} />
+            </div>
+          )}
         </div>
       </main>
 
+      {/* Once files are dragged over the window this covers it, so it alone sees the drop (and the leave). */}
       {dragging && (
-        <div className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center bg-canvas/80 backdrop-blur-sm">
-          <div className="flex flex-col items-center gap-3 rounded-3xl border-2 border-dashed border-accent px-16 py-12 text-accent">
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-canvas/80 backdrop-blur-sm"
+          onDragOver={(e) => e.preventDefault()}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            void uploadFiles(Array.from(e.dataTransfer.files), section);
+          }}
+        >
+          <div className="pointer-events-none flex flex-col items-center gap-3 rounded-3xl border-2 border-dashed border-accent px-16 py-12 text-accent">
             <UploadIcon width={36} height={36} />
             <span className="text-lg font-medium">Drop files to upload</span>
             <span className="text-sm text-muted">PDF, DOCX, TXT, MD, PNG or JPG · up to 30 MB each</span>
           </div>
         </div>
       )}
-      {marking.pickerOpen && <DocumentPicker />}
-      {confirm === "finish" && (
+      {pickerOpen && <DocumentPicker />}
+      {confirm && (
         <ConfirmDialog
-          title="Finish the exam?"
-          body="Questions you haven't answered will score 0. You'll see your results straight away."
-          confirmLabel="Finish exam"
+          {...CONFIRMS[confirm]}
           onConfirm={() => {
             setConfirm(undefined);
-            void marking.finishExam();
+            (confirm === "finish" ? finishExam : exit)();
           }}
           onCancel={() => setConfirm(undefined)}
         />
       )}
-      {confirm === "exit" && (
-        <ConfirmDialog
-          title="Exit Marking Mode?"
-          body="This exam won't be finished or scored. Your answers so far stay in the conversation."
-          confirmLabel="Exit"
-          onConfirm={() => {
-            setConfirm(undefined);
-            marking.exit();
-          }}
-          onCancel={() => setConfirm(undefined)}
-        />
-      )}
+      <FileDialog />
       {dialogOpen && <SettingsDialog />}
       <Toasts />
     </div>
   );
-}
-
-/** Window-wide drag-and-drop of files. Returns whether files are being dragged over the window. */
-function useFileDrop(onFiles: (files: File[]) => void): boolean {
-  const [dragging, setDragging] = useState(false);
-
-  useEffect(() => {
-    // dragenter/dragleave fire for every child element, so count them.
-    let depth = 0;
-    const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false;
-
-    const onEnter = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      depth++;
-      setDragging(true);
-    };
-    const onOver = (e: DragEvent) => {
-      if (hasFiles(e)) e.preventDefault();
-    };
-    const onLeave = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      depth = Math.max(0, depth - 1);
-      if (depth === 0) setDragging(false);
-    };
-    const onDrop = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      depth = 0;
-      setDragging(false);
-      onFiles(Array.from(e.dataTransfer?.files ?? []));
-    };
-
-    window.addEventListener("dragenter", onEnter);
-    window.addEventListener("dragover", onOver);
-    window.addEventListener("dragleave", onLeave);
-    window.addEventListener("drop", onDrop);
-    return () => {
-      window.removeEventListener("dragenter", onEnter);
-      window.removeEventListener("dragover", onOver);
-      window.removeEventListener("dragleave", onLeave);
-      window.removeEventListener("drop", onDrop);
-    };
-  }, [onFiles]);
-
-  return dragging;
 }

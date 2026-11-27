@@ -10,6 +10,7 @@ vi.mock("../electron/ai/client", () => ({
 }));
 
 const { extractQuestions, markAnswer, summariseResults, classifyDocuments } = await import("../electron/ai/marking");
+const { deriveContext } = await import("../electron/ai/context");
 const { InvalidOutputError } = await import("../electron/ai/errors");
 
 /** A stand-in for the SDK's MessageStream with a parsed structured output. */
@@ -149,5 +150,19 @@ describe("classifyDocuments", () => {
       { docId: "a", role: "notes" },
       { docId: "b", role: "guide" },
     ]);
+  });
+});
+
+describe("deriveContext", () => {
+  beforeEach(() => stream.mockReset());
+
+  it("returns trimmed facts without bullets, capped at five", async () => {
+    stream.mockReturnValue(reply({ facts: ["- Studies A-level maths.", "  ", "* Struggles with integration.", "a", "b", "c", "d"] }));
+    const facts = await deriveContext([doc("d1", "homework.txt")], "lesson", "- Teaches maths.");
+
+    expect(facts).toEqual(["Studies A-level maths.", "Struggles with integration.", "a", "b", "c"]);
+    const prompt = stream.mock.calls[0][0].messages[0].content.at(-1).text;
+    expect(prompt).toContain("The user is a tutor");
+    expect(prompt).toContain("- Teaches maths.");
   });
 });

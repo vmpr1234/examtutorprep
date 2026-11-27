@@ -18,7 +18,7 @@ const questions: ExamQuestion[] = ["1", "2", "3", "4"].map((id) => ({
 const doc = { id: "paper", name: "paper.pdf", type: "pdf" as const };
 
 function ready(): S.Session {
-  return S.withQuestions(S.createSession("s", { exams: [doc], guides: [], notes: [] }), questions);
+  return { ...S.createSession("s", { exams: [doc], guides: [], notes: [] }), questions, phase: "choosingStart" };
 }
 
 function mark(session: S.Session, verdict: MarkResult["verdict"], marks: number): S.Session {
@@ -45,7 +45,6 @@ describe("marking session", () => {
     expect(s.phase).toBe("endOfPaper");
 
     s = S.goBackToEarlier(s);
-    expect(s.round).toBe("earlier");
     expect(S.currentQuestion(s)?.id).toBe("1");
     s = S.advance(mark(s, "correct", 2));
     s = S.advance(mark(s, "correct", 2));
@@ -61,7 +60,7 @@ describe("marking session", () => {
     expect(S.currentQuestion(s)?.id).toBe("2");
 
     s = mark(s, "partial", 1);
-    s = S.tryAgain(s);
+    s = { ...s, phase: "answering" };
     expect(s.phase).toBe("answering");
     expect(S.currentQuestion(s)?.id).toBe("2");
     s = S.skip(s, skippedResult(S.currentQuestion(s)!, false));
@@ -72,12 +71,11 @@ describe("marking session", () => {
     let s = S.startAt(ready(), 0);
     s = S.advance(mark(s, "correct", 2));
     s = S.advance(mark(s, "incorrect", 0));
-    s = S.done(S.finish(s));
+    s = { ...s, phase: "done" };
 
     const retry = S.retryIncorrect(s);
     expect(retry.queue).toEqual(["1:2", "1:3", "1:4"]);
     expect(retry.phase).toBe("answering");
-    expect(retry.round).toBe("retry");
   });
 
   it("tracks hints per question", () => {

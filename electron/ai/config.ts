@@ -17,6 +17,11 @@ export const TASKS = {
   mark: { maxTokens: 16000, effort: "high" },
   hint: { maxTokens: 4000, effort: "low" },
   summarise: { maxTokens: 16000, effort: "medium" },
+  context: { maxTokens: 2000, effort: "low" },
+  categorise: { maxTokens: 6000, effort: "low" },
+  material: { maxTokens: 16000, effort: "medium" },
+  differentiate: { maxTokens: 32000, effort: "medium" },
+  markWork: { maxTokens: 16000, effort: "high" },
 } satisfies Record<string, { maxTokens: number; effort: Effort }>;
 
 /**

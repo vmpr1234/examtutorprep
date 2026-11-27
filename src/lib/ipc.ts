@@ -2,8 +2,8 @@
 // ExamPrepApi and exposes it as `window.api`; main registers a handler for
 // each channel.
 
-import type { MarkOutput } from "./schemas";
-import type { ChatTurn, DocRole, ExamQuestion, ExamSummary, MarkResult, UploadedDoc } from "./types";
+import type { MarkOutput, MarkWorkOutput, Material } from "./schemas";
+import type { ChatTurn, DocInsight, DocRole, ExamQuestion, ExamSummary, MarkResult, Section, UploadedDoc } from "./types";
 
 export const IPC = {
   hasApiKey: "settings:hasApiKey",
@@ -12,6 +12,13 @@ export const IPC = {
   pickAndUpload: "documents:pickAndUpload",
   uploadPaths: "documents:uploadPaths",
   removeDocument: "documents:remove",
+  listDocuments: "documents:list",
+  clearDocuments: "documents:clear",
+  categorise: "documents:categorise",
+  generateMaterial: "tutor:generateMaterial",
+  differentiate: "tutor:differentiate",
+  markWork: "tutor:markWork",
+  testPackPaths: "dev:testPackPaths",
   chatSend: "chat:send",
   chatCancel: "chat:cancel",
   chatEvent: "chat:event",
@@ -20,6 +27,7 @@ export const IPC = {
   mark: "marking:mark",
   hint: "marking:hint",
   summarise: "marking:summarise",
+  deriveContext: "context:derive",
   pickAnswerImages: "marking:pickAnswerImages",
   releaseAnswerImages: "marking:releaseAnswerImages",
   saveMarkdown: "files:saveMarkdown",
@@ -46,6 +54,10 @@ export interface ChatRequest {
   turns: ChatTurn[];
   /** Set while a Marking Mode question is open, so side questions don't give it away. */
   currentQuestionId?: string;
+  section: Section;
+  /** The user's own instructions for the assistant, and background notes about them. */
+  focus: string;
+  context: string;
 }
 
 /** An image of handwritten working attached to an answer. */
@@ -77,6 +89,33 @@ export interface SummariseRequest {
   notesDocIds: string[];
 }
 
+export interface MaterialRequest {
+  kind: "worksheet" | "quiz";
+  topic: string;
+  count: number;
+  level: "support" | "standard" | "stretch";
+  /** Anything else the tutor wants, e.g. "use word problems". */
+  notes: string;
+  /** Files from the current workspace only. */
+  docIds: string[];
+  /** The student's name, notes and recent lessons. Empty outside a student's workspace. */
+  studentContext: string;
+}
+
+export interface DifferentiateRequest {
+  material: Material;
+  docIds: string[];
+  studentContext: string;
+}
+
+export interface MarkWorkRequest {
+  workDocId: string;
+  /** A marking guide, answer key or task sheet that goes with the work. */
+  guideDocId?: string;
+  subject: string;
+  studentContext: string;
+}
+
 export interface ExamPrepApi {
   settings: {
     hasApiKey(): Promise<boolean>;
@@ -89,6 +128,12 @@ export interface ExamPrepApi {
     pickAndUpload(): Promise<UploadResult>;
     uploadPaths(paths: string[]): Promise<UploadResult>;
     remove(id: string): Promise<void>;
+    /** Every uploaded document that is saved on this computer, in upload order. */
+    list(): Promise<UploadedDoc[]>;
+    /** Deletes every saved document. */
+    clearAll(): Promise<void>;
+    /** Summarises each document and suggests where it belongs. `folders` are the folder names already in use. */
+    categorise(docIds: string[], folders: string[], section: Section): Promise<Outcome<DocInsight[]>>;
     /** Resolves the on-disk path of a File from a drag-and-drop event. */
     pathForFile(file: File): string;
   };
@@ -108,6 +153,20 @@ export interface ExamPrepApi {
     /** Opens the native picker for photos of working. Cancelling returns an empty list. */
     pickAnswerImages(): Promise<Outcome<AnswerAttachment[]>>;
     releaseAnswerImages(ids: string[]): void;
+  };
+  context: {
+    /** Short facts about the user picked up from these documents; facts already in `existing` are skipped. */
+    derive(docIds: string[], section: Section, existing: string): Promise<Outcome<string[]>>;
+  };
+  tutor: {
+    generate(request: MaterialRequest): Promise<Outcome<Material>>;
+    /** An easier and a harder version of the same material. */
+    differentiate(request: DifferentiateRequest): Promise<Outcome<{ support: Material; stretch: Material }>>;
+    markWork(request: MarkWorkRequest): Promise<Outcome<MarkWorkOutput>>;
+  };
+  dev: {
+    /** Absolute paths of the sample student files in testdata/tutor-prep. Empty in a packaged app. */
+    testPackPaths(): Promise<string[]>;
   };
   files: {
     /** Shows a save dialog. Resolves false if the student cancels. */

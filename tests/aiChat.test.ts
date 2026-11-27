@@ -65,6 +65,29 @@ describe("chat", () => {
     expect(messages[0].content[0]).toMatchObject({ type: "document" });
   });
 
+  it("adds the lesson prompt and the user's focus and context", async () => {
+    stream.mockReturnValue(fakeStream(["ok"]));
+    await chat([{ role: "user", content: "Summarise" }], [], () => {}, new AbortController().signal, undefined, {
+      section: "lesson",
+      focus: "Focus on algebra errors.",
+      context: "- Teaches GCSE maths.",
+    });
+
+    const { system } = stream.mock.calls[0][0];
+    expect(system).toContain("prepare for their next lesson");
+    expect(system).toContain("<focus>\nFocus on algebra errors.\n</focus>");
+    expect(system).toContain("<context>\n- Teaches GCSE maths.\n</context>");
+  });
+
+  it("leaves the exam prompt unchanged when focus and context are empty", async () => {
+    stream.mockReturnValue(fakeStream(["ok"]));
+    await chat([{ role: "user", content: "Hi" }], [], () => {}, new AbortController().signal);
+
+    const { system } = stream.mock.calls[0][0];
+    expect(system).toContain("supportive exam tutor");
+    expect(system).not.toContain("<focus>");
+  });
+
   it("raises a friendly error on refusal", async () => {
     stream.mockReturnValue(fakeStream([], "refusal"));
     await expect(chat([{ role: "user", content: "x" }], [], () => {}, new AbortController().signal)).rejects.toThrow(

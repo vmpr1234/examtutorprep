@@ -3,8 +3,6 @@ import { toApiTurns, type ChatMessage } from "../src/lib/chat";
 import { normaliseMathDelimiters } from "../src/lib/markdown";
 
 const msg = (role: ChatMessage["role"], content: string, status: ChatMessage["status"] = "done"): ChatMessage => ({
-  id: Math.random().toString(),
-  seq: 0,
   role,
   content,
   status,

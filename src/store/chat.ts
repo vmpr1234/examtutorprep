@@ -1,42 +1,59 @@
 import { create } from "zustand";
-import { toApiTurns, type ChatMessage } from "../lib/chat";
+import { toApiTurns } from "../lib/chat";
 import type { ChatEvent } from "../lib/ipc";
-import { nextSeq } from "../lib/seq";
-import { useDocuments } from "./documents";
+import { docsFor, useDocuments } from "./documents";
+import { useFeed, type ChatEntry } from "./feed";
 import { useMarking } from "./marking";
+import { useProfile } from "./profile";
+import { useSection } from "./section";
+import { studentName, useStudents } from "./students";
+import { currentWorkspaceKey } from "./workspace";
 
 interface ChatState {
-  messages: ChatMessage[];
+  /** Text in the message box. */
+  draft: string;
   /** Request id of the reply currently streaming, if any. */
   activeRequestId?: string;
+  setDraft(text: string): void;
   send(text: string): Promise<void>;
   cancel(): void;
   handleEvent(event: ChatEvent): void;
 }
 
 export const useChat = create<ChatState>((set, get) => {
-  function updateReply(id: string, update: (m: ChatMessage) => ChatMessage) {
-    set({ messages: get().messages.map((m) => (m.id === id ? update(m) : m)) });
+  function updateReply(id: string, change: (reply: ChatEntry) => ChatEntry) {
+    useFeed.getState().update(id, (e) => (e.kind === "chat" ? change(e) : e));
   }
 
   return {
-    messages: [],
+    draft: "",
+    setDraft: (draft) => set({ draft }),
 
     async send(text) {
       if (get().activeRequestId || !text.trim()) return;
+      const { push } = useFeed.getState();
+      const section = useSection.getState().section;
+      const key = currentWorkspaceKey();
+      const studentId = section === "lesson" ? useStudents.getState().activeId : undefined;
       const requestId = crypto.randomUUID();
-      const user: ChatMessage = { id: crypto.randomUUID(), seq: nextSeq(), role: "user", content: text, status: "done" };
-      const history = [...get().messages, user];
-      set({
-        messages: [...history, { id: requestId, seq: nextSeq(), role: "assistant", content: "", status: "streaming" }],
-        activeRequestId: requestId,
-      });
+      push(key, { kind: "chat", role: "user", content: text, status: "done" });
+      // The reply message shares its id with the request.
+      push(key, { kind: "chat", role: "assistant", content: "", status: "streaming" }, requestId);
+      set({ activeRequestId: requestId, draft: "" });
       try {
         await window.api.chat.send({
           requestId,
-          docIds: useDocuments.getState().docs.map((d) => d.id),
-          turns: toApiTurns(history),
-          currentQuestionId: useMarking.getState().openQuestionId(),
+          docIds: docsFor(useDocuments.getState().docs, section, studentId).map((d) => d.id),
+          turns: toApiTurns((useFeed.getState().feeds[key] ?? []).flatMap((e) => (e.kind === "chat" ? [e] : []))),
+          currentQuestionId: section === "exam" ? useMarking.getState().openQuestionId() : undefined,
+          section,
+          focus: useProfile.getState().focus[section],
+          context: [
+            studentId ? `This conversation is only about the student ${studentName(studentId)}. Use nothing about any other student.` : "",
+            useProfile.getState().context[key] ?? "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
         });
       } catch {
         get().handleEvent({ requestId, kind: "error", message: "The message couldn't be sent. Try again." });
@@ -48,21 +65,15 @@ export const useChat = create<ChatState>((set, get) => {
       if (id) window.api.chat.cancel(id);
     },
 
-    // The reply message shares its id with the request.
     handleEvent(event) {
-      switch (event.kind) {
-        case "delta":
-          updateReply(event.requestId, (m) => ({ ...m, content: m.content + event.text }));
-          break;
-        case "done":
-          updateReply(event.requestId, (m) => ({ ...m, status: "done" }));
-          set({ activeRequestId: undefined });
-          break;
-        case "error":
-          updateReply(event.requestId, (m) => ({ ...m, status: "error", error: event.message }));
-          set({ activeRequestId: undefined });
-          break;
+      if (event.kind === "delta") {
+        updateReply(event.requestId, (m) => ({ ...m, content: m.content + event.text }));
+        return;
       }
+      updateReply(event.requestId, (m) =>
+        event.kind === "error" ? { ...m, status: "error", error: event.message } : { ...m, status: "done" },
+      );
+      set({ activeRequestId: undefined });
     },
   };
 });

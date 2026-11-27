@@ -8,20 +8,13 @@ interface Props {
   summary: ExamSummary;
   questions: ExamQuestion[];
   results: Record<string, MarkResult>;
-  /** Only the latest results of the active session get action buttons. */
-  actions?: {
-    canRetry: boolean;
-    onRetry(): void;
-    onExport(): void;
-    onExit(): void;
-  };
 }
 
-export function ResultsView({ title, summary, questions, results, actions }: Props) {
+export function ResultsView({ title, summary, questions, results }: Props) {
   return (
     <section className="rounded-2xl border border-line bg-raised shadow-sm" aria-label="Exam results">
       <header className="border-b border-line px-6 py-5">
-        <div className="text-xs font-semibold tracking-wider text-muted uppercase">Results</div>
+        <div className="eyebrow text-muted">Results</div>
         <div className="mt-0.5 truncate text-sm text-muted" title={title}>
           {title}
         </div>
@@ -105,32 +98,6 @@ export function ResultsView({ title, summary, questions, results, actions }: Pro
           </div>
         </div>
 
-        {actions && (
-          <div className="flex flex-wrap gap-2 border-t border-line pt-4">
-            <button
-              type="button"
-              onClick={actions.onRetry}
-              disabled={!actions.canRetry}
-              className="rounded-xl bg-accent px-4 py-2 text-sm font-medium text-accent-contrast hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              Retry incorrect questions
-            </button>
-            <button
-              type="button"
-              onClick={actions.onExport}
-              className="rounded-xl border border-line px-4 py-2 text-sm hover:border-accent hover:text-accent"
-            >
-              Export results
-            </button>
-            <button
-              type="button"
-              onClick={actions.onExit}
-              className="rounded-xl border border-line px-4 py-2 text-sm hover:border-accent hover:text-accent"
-            >
-              Exit Marking Mode
-            </button>
-          </div>
-        )}
       </div>
     </section>
   );

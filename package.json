@@ -1,7 +1,7 @@
 {
   "name": "exam-prep-assistant",
   "productName": "Exam Prep Assistant",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Desktop exam preparation assistant",
   "private": true,
   "main": "out/main/index.js",
